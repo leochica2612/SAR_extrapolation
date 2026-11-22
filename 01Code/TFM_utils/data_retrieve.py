@@ -40,6 +40,7 @@ class Data_Retrieved_per_file:
     sigma_expected: float | None = None
     sigma_sars: list[float] | None = None
     sigma_sars_mean: float | None = None
+    sigma_sars_mean_original: float | None = None
     sigma_vv_p75: float | None = None
     sigma_vv_p25: float | None = None
     

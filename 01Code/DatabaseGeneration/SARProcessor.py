@@ -817,7 +817,7 @@ class SARProcessor:
         else:
             distance2_window = values_windows(distance2, windows_min, windows_max)
         
-        weights_vv_window = return_weight(weighting, sigma0_vv_window, sigma0_vh_window, distance2_window)
+        weights_vv_window, weighted_sar_mean = return_weight(weighting, sigma0_vv_window, sigma0_vh_window, distance2_window)
         if weights_vv_window is None: raise ValueError("Error during return_weight")
 
         # Coordinates of the tie-point grid in pixel coordinates
@@ -905,7 +905,8 @@ class SARProcessor:
             "platform_azimuth": platform_azimuth,
             "right_looking": right_looking,
             "look_estimated": look_estimated,
-            "look_predicted": look_predicted
+            "look_predicted": look_predicted,
+            "weighted_sar_mean": weighted_sar_mean,
         }
        
         

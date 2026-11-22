@@ -80,6 +80,8 @@ def values_windows(array, minimums, maximums):
 
 def return_weight(weighting, sigma_vv, sigma_vh, distance2):
     valid = (np.isfinite(distance2) & np.isfinite(sigma_vv))
+    weighted_sar_mean = None
+    
     if weighting is None:
         # No weighting: ordinary least squares
         weights_vv_window = np.ones_like(sigma_vv, dtype=np.float64)
@@ -98,11 +100,23 @@ def return_weight(weighting, sigma_vv, sigma_vh, distance2):
         
     elif weighting == "sigma":
         weights_vv_window = 1/sigma_vv
+    
+    elif weighting == "sar_mean":
+        sar_mean = np.nanmean(sigma_vv[valid])
+        std = np.nanstd(sigma_vv[valid])
+
+        if not np.isfinite(std) or std == 0:
+            return None
+        weights_vv_window = np.zeros_like(sigma_vv, dtype=np.float64)
+        weights_vv_window[valid] = np.exp(-0.5 * ((sigma_vv[valid] - sar_mean) / std) ** 2)
+        
+        # New weighted SAR mean
+        weighted_sar_mean = np.sum(weights_vv_window[valid] * sigma_vv[valid]) / np.sum(weights_vv_window[valid])
         
     else:
-        return None
+        return None, weighted_sar_mean
     
-    return np.sqrt(weights_vv_window)
+    return np.sqrt(weights_vv_window), weighted_sar_mean
 
 def return_bounds(z_ref: float = 60.0, scaled: bool = False):
         low_level = 0.1
