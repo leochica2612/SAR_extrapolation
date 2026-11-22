@@ -10,11 +10,22 @@ class Data_Retrieved_per_file:
     # Wind information
     heights: list[float] | None = None
     wind_real: list[float] | None = None # value for each height
-    wind_direction: float | None = None # Degrees
-    look_azimuth: float | None = None # Degrees
     theta: list[float] | None = None # Degrees
     wind_variance: list[float] | None = None # value for each height
     wind_retrieved_10m: dict[int, float] = field(default_factory=dict) # value for each level
+    
+    # Directions
+    wind_direction_to: float | None = None # Degrees
+    wind_direction_from: float | None = None # Degrees
+    
+    platform_heading: float | None = None # Degrees
+    platform_azimuth: float | None = None # Degrees
+    right_looking: float | None = None # Degrees
+    look_estimated: float | None = None # Degrees
+    look_predicted: float | None = None # Degrees
+    check_platform: float | None = None # Degrees
+    
+    phi_relative: float | None = None # Degrees
 
     # Atmospheric information
     L_real: float | None = None

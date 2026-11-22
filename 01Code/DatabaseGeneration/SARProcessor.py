@@ -15,7 +15,7 @@ from .configManager import Config
 from scipy.optimize import least_squares
 from scipy.interpolate import RegularGridInterpolator
 from .algorithms.residuals import stability_residuals, scatter_residuals
-from .utils.utils import windows_for_tile, check_tile_for_wind_retrieve, dist_and_closest_pixel, dist, values_windows, return_weight, return_bounds
+from .utils.utils import windows_for_tile, check_tile_for_wind_retrieve, dist_and_closest_pixel, dist, values_windows, return_weight, return_bounds, calculate_tile_geometry
 
 # SAR file processor class
 """
@@ -790,6 +790,7 @@ class SARProcessor:
         
         #Obtain necessary data from tile
         sigma0_vv_da, sigma0_vh_da, lat_array, lon_array, theta_tp, platform_heading = check_tile_for_wind_retrieve(tile, var_name, "Sigma0_VH", "lat", "lon")
+        platform_azimuth, right_looking = calculate_tile_geometry(lat_array=lat_array, lon_array=lon_array, platform_heading=platform_heading)
         if sigma0_vv_da is None: raise ValueError(f"Error in check tile: {sigma0_vh_da}")
 
         # Find closest pixel
@@ -834,7 +835,8 @@ class SARProcessor:
 
         # Sentinel-1 is not right-looking.
         # For a right-looking SAR --> look azimuth = platform heading + 90°
-        look_azimuth = (platform_heading + 90.0) % 360.0
+        look_estimated = (platform_heading + 90.0) % 360.0
+        look_predicted = (platform_azimuth + 90.0) % 360.0
         
         #Flat values for residuals
         sigma0_vv_flat = sigma0_vv_window.ravel()
@@ -868,7 +870,7 @@ class SARProcessor:
                 result = least_squares(
                     scatter_residuals,
                     x0=[v0],
-                    args=(wdir, look_azimuth, theta_flat, sigma0_vv_flat, sigma0_vh_flat, weights_vv_flat, res_opt),
+                    args=(wdir, right_looking, theta_flat, sigma0_vv_flat, sigma0_vh_flat, weights_vv_flat, res_opt),
                     bounds=([v_min], [v_max]),
                     loss=loss_methods.get(opt, "linear"),
                     f_scale=1.0,
@@ -896,19 +898,29 @@ class SARProcessor:
             except Exception as exc:
                 print(f"Error para v0={v0}: {type(exc).__name__}: {exc}")
                 continue
-                
+        
+        # Store azimuth-lokking angles
+        angles = {
+            "platform_heading": (platform_heading + 360.0) % 360.0,
+            "platform_azimuth": platform_azimuth,
+            "right_looking": right_looking,
+            "look_estimated": look_estimated,
+            "look_predicted": look_predicted
+        }
+       
+        
         # 8. Check optimization
         if best_result is None:
             print( "wind_retrieval: all optimization attempts failed.")
             self.retrieved_wind_speed = np.nan
-            return np.nan, tile, all_results, np.array(list(set(theta_flat))), np.array(list(set(sigma0_vv_flat))), y_idx, x_idx
+            return np.nan, angles, np.array(list(set(theta_flat))), np.array(list(set(sigma0_vv_flat))), y_idx, x_idx
 
         # 9. Retrieve solution
         v_ret = float(best_result.x[0])
 
         # 10. Store results
         self.retrieved_wind_speed = v_ret
-        return v_ret, tile, all_results, np.array(list(set(theta_flat))), np.array(list(set(sigma0_vv_flat))), y_idx, x_idx
+        return v_ret, angles, np.array(list(theta_flat)), np.array(list(sigma0_vv_flat)), y_idx, x_idx
 
     def retrieve_wind_profile_parameters(self, wind_speeds: list[float], heights: list[float], weights: list[float],
         obukhov_b, u_star_bounds, n_starts: float, stability, z_ref: float,

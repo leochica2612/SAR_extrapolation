@@ -32,7 +32,7 @@ def scatter_residuals(params,
 wdir, look_azimuth, theta, sigma0_vv, sigma0_vh, sqrt_weights, opt = 1):
     
     v = float(params[0])
-    wind_to = (wdir + 180.0) % 360.0 # Normalize direction.
+    wind_to = wdir
 
     phi_rel = (wind_to - look_azimuth) # relative angle between wind direction and satellite heading
 

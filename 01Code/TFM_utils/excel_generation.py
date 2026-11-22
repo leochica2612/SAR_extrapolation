@@ -31,6 +31,7 @@ def export_results_to_excel(
 
     map_rows = []
     wind_rows = []
+    angle_rows = []
     atmospheric_rows = []
     real_wind_rows = []
     sigma_rows = []
@@ -54,7 +55,7 @@ def export_results_to_excel(
         })
 
         # --------------------------------------------------
-        # Sheet 2: Ral Wind Speed
+        # Sheet 2: Real Wind Speed
         # --------------------------------------------------
         if len(values.wind_real) == 0:
             continue
@@ -67,7 +68,24 @@ def export_results_to_excel(
         real_wind_rows.append(real_wind_row)
         
         # --------------------------------------------------
-        # Sheet 3: Wind data
+        # Sheet: Angles
+        # --------------------------------------------------
+        angle_row = {
+            "MAP NUMBER": values.map_number,
+            "WIND DIRECTION FROM [deg]": values.wind_direction_from,
+            "WIND DIRECTION TO [deg]": values.wind_direction_to,  
+            "PLATFORM HEADING [deg]": values.platform_heading,
+            "PLATFORM AZIMUTH [deg]": values.platform_azimuth,
+            "RIGHT LOOKING [deg]": values.right_looking,
+            "LOOK ESTIMATED [deg]": values.look_estimated,
+            "LOOK PREDICTED [deg]": values.look_predicted,
+            "CHECK PLATFORM [deg]": values.check_platform,
+            "PHI RELATIVE [deg]": values.phi_relative,
+        }
+        angle_rows.append(angle_row)
+        
+        # --------------------------------------------------
+        # Sheet 3: Wind data retrieved
         # --------------------------------------------------
         wind_row = {
             "MAP NUMBER": values.map_number,
@@ -75,7 +93,6 @@ def export_results_to_excel(
             "L REAL [m]": values.L_real,
             "REAL WIND [lowest altitude m]": values.wind_real[0],
             "REAL WIND EXTRAPOLATED [10m]": values.wind_new_value_10m,
-            "REAL DIRECTION [deg]": values.wind_direction,
         }
         len_wind_row = len(wind_row)
         # --------------------------------------------------
@@ -169,7 +186,6 @@ def export_results_to_excel(
                 errors_by_level.setdefault(level, []).append(error)
                 fin_errors_by_level.setdefault(level, []).append(final_error)
                 
-        real_wind_df = pd.DataFrame(real_wind_rows)
         wind_rows.append(wind_row)
         abserr_rows.append(abserr_row)
         relerr_rows.append(relerr_row)
@@ -195,6 +211,8 @@ def export_results_to_excel(
     
     # Build dataframes
     map_df = pd.DataFrame(map_rows, columns=["MAP NUMBER", "FILENAME"])
+    real_wind_df = pd.DataFrame(real_wind_rows)
+    angles_df = pd.DataFrame(angle_rows)
     wind_df = pd.DataFrame(wind_rows)
     atmospheric_df = pd.DataFrame(atmospheric_rows)
     # --------------------------------------------
@@ -238,6 +256,8 @@ def export_results_to_excel(
         ms["A1"].fill = PatternFill(fill_type="solid", fgColor="D9EAF7")
         #Real wind
         real_wind_df.to_excel(writer, sheet_name="Real Wind", index=False)
+        # Angle Sheet
+        angles_df.to_excel(writer, sheet_name="Angles", index=False)
         # Wind sheet
         wind_df.to_excel(writer, sheet_name="Wind retrieved", index=False, startrow=1)
         ws = writer.sheets["Wind retrieved"]

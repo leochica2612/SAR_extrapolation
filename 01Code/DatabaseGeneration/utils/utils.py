@@ -124,3 +124,82 @@ def return_bounds(z_ref: float = 60.0, scaled: bool = False):
                 ("s", (low_level, intermediate_level)),
             ]
         return fits
+
+
+def calculate_bearing(lat1, lon1, lat2, lon2):
+    """
+    Calculate initial geodesic bearing.
+    Convention: clockwise from geographic North (0-360).
+    """
+    lat1, lat2 = np.radians(lat1), np.radians(lat2)
+    dlon = np.radians(lon2 - lon1)
+
+    x = np.sin(dlon) * np.cos(lat2)
+    y = (np.cos(lat1) * np.sin(lat2) - np.sin(lat1) * np.cos(lat2) * np.cos(dlon))
+    return (np.degrees(np.arctan2(x, y)) + 360) % 360
+
+
+def angular_difference(a, b):
+    """Smallest absolute angular difference (0-180 degrees)."""
+    return abs((a - b + 180) % 360 - 180)
+
+
+def axis_difference(a, b):
+    """
+    Angular difference between two unoriented axes.
+    Bearings separated by 180 degrees represent the same axis.
+    Result: 0-90 degrees.
+    """
+    return min(angular_difference(a, b), angular_difference(a, (b + 180.0) % 360.0))
+
+
+def calculate_tile_geometry(lat_array, lon_array, platform_heading):
+    """
+    Estimate Sentinel-1 image geometry using geographic
+    corner coordinates and platform heading.
+    """
+    lat_array = np.asarray(lat_array, dtype=np.float64)
+    lon_array = np.asarray(lon_array, dtype=np.float64)
+
+    UL = (lat_array[0, 0], lon_array[0, 0])
+    UR = (lat_array[0, -1], lon_array[0, -1])
+    LL = (lat_array[-1, 0], lon_array[-1, 0])
+    LR = (lat_array[-1, -1], lon_array[-1, -1])
+
+    # --------------------------------------------------
+    # 4. Calculate image edge bearings
+    # --------------------------------------------------
+
+    top_1 = calculate_bearing(*UL, *UR)
+    bottom_1 = calculate_bearing(*LL, *LR)
+
+    top_2 = calculate_bearing(*UL, *LL)
+    bottom_2 = calculate_bearing(*UR, *LR)
+
+    edges  = [top_1, bottom_1, top_2, bottom_2]
+    differences = [axis_difference(edge, platform_heading) for edge in edges ]
+    position = int(np.argmin(differences))
+    if position in [0,1]:
+        azimuth_top = (top_1 + 360.0) % 360.0
+        azimuth_bottom = (bottom_1 + 360.0) % 360.0
+        range_left = (top_2 + 360.0) % 360.0
+        range_right = (bottom_2 + 360.0) % 360.0
+    else:
+        azimuth_top = (top_2 + 360.0) % 360.0
+        azimuth_bottom = (bottom_2 + 360.0) % 360.0
+        range_left = (top_1 + 360.0) % 360.0
+        range_right = (bottom_1 + 360.0) % 360.0
+    
+    if abs(azimuth_top - azimuth_bottom) > 180:
+        if azimuth_top < azimuth_bottom:
+            azimuth_top += 360.0
+        else:
+            azimuth_bottom += 360.0
+            
+    if abs(range_left - range_right) > 180:
+        if range_left < range_right:
+            range_left += 360.0
+        else:
+            range_right += 360.0
+    
+    return np.mean([azimuth_top, azimuth_bottom]), np.mean([range_left, range_right])
