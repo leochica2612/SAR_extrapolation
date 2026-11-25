@@ -134,6 +134,6 @@ def calc_sigma0_s1iw_nr(v, theta):
     sigma0_db[mask2] = (4.67 * v[mask2]**0.39 + 0.02 * theta[mask2]**2 - 1.46 * theta[mask2] - 12.76)
     sigma0_db[mask3] = (-56.67 * v[mask3]**(-0.26) + 0.03 * theta[mask3]**2 - 2.58 * theta[mask3] + 55.25)
 
-    return 10.0**(sigma0_db / 10.0)
+    return sigma0_db
 
     

@@ -29,29 +29,29 @@ def stability_residuals(params,
     return res
 
 def scatter_residuals(params, 
-wdir, look_azimuth, theta, sigma0_vv, sigma0_vh, sqrt_weights, opt = 1):
+    wdir, azimuth_look_angle, theta, sigma0, sqrt_weights, gmf_opt = 0, wls_opt = 0):
     
-    v = float(params[0])
-    wind_to = wdir
-
-    phi_rel = (wind_to - look_azimuth) # relative angle between wind direction and satellite heading
-
-    phi_rel = (phi_rel + 180.0) % 360.0 - 180.0 # [-180°, 180°)
+    if wls_opt == 0:
+        v = float(params[0])
+        wind_direction = wdir
+        phi_rel = (wind_direction - azimuth_look_angle) # relative angle between wind direction and satellite heading
+        phi_rel = (phi_rel + 360.0) % 360.0 # [0°, 360º)
+    else:
+        v = float(params[0])
+        phi_rel = float(params[1])
 
     def to_db(x):
         return 10.0 * np.log10(np.maximum(x, 1e-12))
 
-    if opt == 1:
+    if gmf_opt == 0:
         # CMOD5-N
         sigma0_pred = calc_sigma0_cmod5_n(v, phi_rel, theta) #Using empirical equation
         # Guard against numerical problems.
         sigma0_pred = np.asarray(sigma0_pred, dtype=np.float64)
-        sigma0_pred = np.maximum(sigma0_pred, 1e-12)
-        res = sigma0_pred - sigma0_vv
+        res = sigma0_pred - sigma0
     else:
-        # S1IW.NR
+        # S1IW.NR -> Returns the scatter value in dB
         sigma0_pred = calc_sigma0_s1iw_nr(v, theta) #Using empirical equation
-        sigma0_pred = np.maximum(sigma0_pred, 1e-12)
-        res = to_db(sigma0_pred) - to_db(sigma0_vh)
+        res = sigma0_pred - to_db(sigma0)
 
     return np.concatenate([np.ravel(sqrt_weights*res)]) #, np.ravel(0.1*sqrt_weights*res_vh)])

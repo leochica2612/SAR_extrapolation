@@ -1,30 +1,26 @@
 import numpy as np
 import xarray as xr
 
-def check_tile_for_wind_retrieve(tile: xr.Dataset, var_vv:str, var_vh:str, lat:str , lon:str):
+def check_tile_for_wind_retrieve(tile: xr.Dataset, scatter_var:str, gmf_opt: int):
+    if gmf_opt == 0:
+        sigma = tile[scatter_var]
+    else:
+        sigma = tile["Sigma0_VH"]
     
-    sigmas = []
-    sigma_vv = tile[var_vv]
-    sigma_vh = tile[var_vh]
-    sigmas.append(sigma_vv)
-    sigmas.append(sigma_vh)
-    
-    for sigma in sigmas:
-        # if "y" not in sigma.coords or "x" not in sigma.coords:
-        #     return None, "Not y and x in sigma.coords", None, None, None, None
-        if sigma.ndim != 2:
-            return None, "More or less than 2 dimensions", None, None, None, None
+    # if "y" not in sigma.coords or "x" not in sigma.coords:
+    #     return None, "Not y and x in sigma.coords", None, None, None, None
+    if sigma.ndim != 2:
+        return None, "More or less than 2 dimensions", None, None, None, None
         
     # SAR geographical coordinates
     # Retrieve lat and lon for each SAR pixel a put in an array
-    lats = tile[lat]
-    lons = tile[lon]
+    lats = tile["lat"]
+    lons = tile["lon"]
     lat_array = np.asarray(lats.values, dtype=np.float64)
     lon_array = np.asarray(lons.values, dtype=np.float64)
     
-    for sigma in sigmas:
-        if lat_array.shape != sigma.shape or lon_array.shape != sigma.shape:
-            return None, "Differences between sigmas and lat/lon", None, None, None, None
+    if lat_array.shape != sigma.shape or lon_array.shape != sigma.shape:
+        return None, "Differences between sigmas and lat/lon", None, None, None, None
         
     # Get incidence angle at the same position
     theta_da = tile['incident_angle']
@@ -40,7 +36,7 @@ def check_tile_for_wind_retrieve(tile: xr.Dataset, var_vv:str, var_vh:str, lat:s
     except (TypeError, ValueError):
         raise ValueError(f"Could not convert platform_heading={heading_raw!r} to float.")
     
-    return sigma_vv, sigma_vh, lat_array, lon_array, theta_tp, platform_heading
+    return sigma, lat_array, lon_array, theta_tp, platform_heading
 
 def windows_for_tile(level:int, x_idx:int, y_idx:int, nx, ny):
     if level < 1:
@@ -78,47 +74,53 @@ def dist_and_closest_pixel(lat_array, lon_array, lat0, lon0):
 def values_windows(array, minimums, maximums):
     return np.asarray(array[minimums[0]:maximums[0], minimums[1]:maximums[1]],dtype=np.float64)
 
-def return_weight(weighting, sigma_vv, sigma_vh, distance2):
-    valid = (np.isfinite(distance2) & np.isfinite(sigma_vv))
+def return_weight(weighting, sigma, distance2):
     weighted_sar_mean = None
+    # Valid pixels
+    valid = np.isfinite(sigma)
     
     if weighting is None:
         # No weighting: ordinary least squares
-        weights_vv_window = np.ones_like(sigma_vv, dtype=np.float64)
-        weights_vh_window = np.ones_like(sigma_vh, dtype=np.float64)
+        weights_window = np.ones_like(sigma, dtype=np.float64)
         
     elif weighting == "uniform":
         # Flat distribution, normalized to sum to 1
-        weights_vv_window = valid.astype(np.float64)
-        weight_sum = weights_vv_window.sum()
+        weights_window = np.zeros_like(sigma, dtype=np.float64)
+        weights_window[valid] = 1.0
+        weight_sum = weights_window.sum()
         if weight_sum == 0: return None
-        weights_vv_window /= weight_sum
+        weights_window /= weight_sum
         
     elif weighting == "inverse_distance2":
-        weights_vv_window = np.zeros_like(sigma_vv, dtype=np.float64)
-        weights_vv_window[valid] = 1.0 / np.maximum(distance2[valid], 1.0)
+        weights_window = np.zeros_like(sigma, dtype=np.float64)
+        weights_window[valid] = 1.0 / np.maximum(distance2[valid], 1.0)
         
     elif weighting == "sigma":
-        weights_vv_window = 1/sigma_vv
+        weights_window = np.zeros_like(sigma, dtype=np.float64)
+        valid_sigma = np.isfinite(sigma) & (sigma > 0)
+        weights_window[valid_sigma] = 1.0 / sigma[valid_sigma]
     
     elif weighting == "sar_mean":
-        sar_mean = np.nanmean(sigma_vv[valid])
-        std = np.nanstd(sigma_vv[valid])
+        weights_window = np.zeros_like(sigma, dtype=np.float64)
+        if not np.any(valid):
+            return None, weighted_sar_mean
+        sar_mean = np.nanmean(sigma)
+        std = np.nanstd(sigma)
 
         if not np.isfinite(std) or std == 0:
-            return None
-        weights_vv_window = np.zeros_like(sigma_vv, dtype=np.float64)
-        weights_vv_window[valid] = np.exp(-0.5 * ((sigma_vv[valid] - sar_mean) / std) ** 2)
+            return None, weighted_sar_mean
+
+        weights_window[valid] = np.exp(-0.5 * ((sigma[valid] - sar_mean) / std) ** 2)
         
         # New weighted SAR mean
-        weighted_sar_mean = np.sum(weights_vv_window[valid] * sigma_vv[valid]) / np.sum(weights_vv_window[valid])
+        weighted_sar_mean = np.sum(weights_window[valid] * sigma[valid]) / np.sum(weights_window[valid])
         
     else:
         return None, weighted_sar_mean
     
-    return np.sqrt(weights_vv_window), weighted_sar_mean
+    return np.sqrt(weights_window), weighted_sar_mean
 
-def return_bounds(z_ref: float = 60.0, scaled: bool = False):
+def return_monin_bounds(z_ref: float = 60.0, scaled: bool = False):
         low_level = 0.1
         intermediate_level = 500.0
         upper_level = 3000.0

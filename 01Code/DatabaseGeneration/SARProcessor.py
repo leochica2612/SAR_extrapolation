@@ -15,7 +15,9 @@ from .configManager import Config
 from scipy.optimize import least_squares
 from scipy.interpolate import RegularGridInterpolator
 from .algorithms.residuals import stability_residuals, scatter_residuals
-from .utils.utils import windows_for_tile, check_tile_for_wind_retrieve, dist_and_closest_pixel, dist, values_windows, return_weight, return_bounds, calculate_tile_geometry
+from .utils.utils import windows_for_tile, check_tile_for_wind_retrieve, dist_and_closest_pixel, dist, values_windows, return_weight, return_monin_bounds, calculate_tile_geometry
+from .utils.data_classes import FINO1Coordinates, RetrievalBounds
+from .algorithms.least_square import scatter_least_square_1d, scatter_least_square_2d
 
 # SAR file processor class
 """
@@ -783,46 +785,50 @@ class SARProcessor:
 
     # def retrieve_stability_from_psd(self):
 
-    def wind_retrieval(self, tile, lat:float, lon:float , var_name='Sigma0_VV_no_targets', v_bounds = (0.5, 40.0),
-        wdir:float = 180.0, n_v_starts: int = 4, level:int = 1, opt:str = "least_squares", res_opt = 1,
-        weighting: str = None, _y_idx = None, _x_idx = None):
-        # weigthing: None | "uniform" | "inverse_distance2" | sigma
+    def wind_retrieval(self, tile, fino_location: FINO1Coordinates, bounds: RetrievalBounds, var_name='Sigma0_VV_no_targets',
+        wdir:float = 180.0, level:int = 40, loss_opt:str = "least_squares", gmf_opt = 0, wls_opt = 0,
+        weighting: str = None):
+        # weigthing: None | "uniform" | "inverse_distance2" | "sigma" | "sar_mean"
         
         #Obtain necessary data from tile
-        sigma0_vv_da, sigma0_vh_da, lat_array, lon_array, theta_tp, platform_heading = check_tile_for_wind_retrieve(tile, var_name, "Sigma0_VH", "lat", "lon")
+        sigma0_da, lat_array, lon_array, theta_tp, platform_heading = check_tile_for_wind_retrieve(tile, var_name, gmf_opt)
         platform_azimuth, right_looking = calculate_tile_geometry(lat_array=lat_array, lon_array=lon_array, platform_heading=platform_heading)
-        if sigma0_vv_da is None: raise ValueError(f"Error in check tile: {sigma0_vh_da}")
+        if sigma0_da is None: raise ValueError(f"Error in check tile: {sigma0_da}")
 
         # Find closest pixel
-        if _y_idx is None and _x_idx is None:
-            y_idx, x_idx, distance2 = dist_and_closest_pixel(lat_array, lon_array, lat, lon)
+        if fino_location.pixel_x is None and fino_location.pixel_y is None:
+            y_idx, x_idx, distance2 = dist_and_closest_pixel(lat_array, lon_array, fino_location.latitude, fino_location.longitude)
         else:
-            y_idx = _y_idx
-            x_idx = _x_idx  
+            y_idx = fino_location.pixel_y
+            x_idx = fino_location.pixel_x  
           
         #Idx to retrieve data from the desired window
-        ny, nx = sigma0_vv_da.shape
+        ny, nx = sigma0_da.shape
         windows_min, windows_max = windows_for_tile(level, x_idx, y_idx, nx, ny)
         if windows_min is None: raise ValueError("Error during windows_for_tile()")
 
-        #Get those values of the window
-        sigma0_vv_window = values_windows(sigma0_vv_da.values, windows_min, windows_max)
-        sigma0_vh_window = values_windows(sigma0_vh_da.values, windows_min, windows_max)
-        if _y_idx is not None and _x_idx is not None:
+        #Get those values of the window and check possible nan
+        sigma0_window = values_windows(sigma0_da.values, windows_min, windows_max)
+        if sigma0_window.size == 0 or np.all(np.isnan(sigma0_window)): 
+            return None, None, None, sigma0_window, None, None
+        
+        if fino_location.pixel_y is not None and fino_location.pixel_x is not None:
             distance2_window = dist(
                 values_windows(lat_array, windows_min, windows_max),
                 values_windows(lon_array, windows_min, windows_max),
-                lat, lon
+                fino_location.latitude, fino_location.longitude
             )
         else:
+            fino_location.pixel_y = y_idx
+            fino_location.pixel_x = x_idx
             distance2_window = values_windows(distance2, windows_min, windows_max)
         
-        weights_vv_window, weighted_sar_mean = return_weight(weighting, sigma0_vv_window, sigma0_vh_window, distance2_window)
-        if weights_vv_window is None: raise ValueError("Error during return_weight")
+        weights_window, weighted_sar_mean = return_weight(weighting, sigma0_window, distance2_window)
+        if weights_window is None: raise ValueError("Error during return_weight")
 
         # Coordinates of the tie-point grid in pixel coordinates
         tp_ny, tp_nx = theta_tp.shape
-        ny, nx = sigma0_vv_da.shape
+        ny, nx = sigma0_da.shape
         tp_y = np.linspace(0.0, ny - 1.0, tp_ny)
         tp_x = np.linspace(0.0, nx - 1.0, tp_nx)
         interpolator = RegularGridInterpolator((tp_y, tp_x), theta_tp, method='linear', bounds_error=False, fill_value=None)
@@ -830,7 +836,7 @@ class SARProcessor:
         # Pixel coordinates of the window
         window_y, window_x = np.meshgrid(np.arange(windows_min[0], windows_max[0]), np.arange(windows_min[1], windows_max[1]), indexing='ij')
         points = np.column_stack([window_y.ravel(), window_x.ravel()])
-        theta_window = interpolator(points).reshape(sigma0_vv_window.shape)
+        theta_window = interpolator(points).reshape(sigma0_window.shape)
 
 
         # Sentinel-1 is not right-looking.
@@ -839,65 +845,29 @@ class SARProcessor:
         look_predicted = (platform_azimuth + 90.0) % 360.0
         
         #Flat values for residuals
-        sigma0_vv_flat = sigma0_vv_window.ravel()
-        sigma0_vh_flat = sigma0_vh_window.ravel()
+        sigma0_flat = sigma0_window.ravel()
         theta_flat = theta_window.ravel()
-        weights_vv_flat = weights_vv_window.ravel()
+        weights_flat = weights_window.ravel()
         
-        # Mask to avoid nan
-        if res_opt == 1:
-            valid_mask = (np.isfinite(sigma0_vv_flat) & np.isfinite(theta_flat) & np.isfinite(weights_vv_flat) & (sigma0_vv_flat>0) & (sigma0_vv_flat <= 0.6)) # & np.isfinite(sigma0_vh_flat) & (sigma0_vv_flat <= 0.6)
+        #Mask to avoid nan
+        if gmf_opt == 0:
+            valid_mask = (np.isfinite(sigma0_flat) & (sigma0_flat>0) & (sigma0_flat <= 0.6)) # & np.isfinite(sigma0_vh_flat) & (sigma0_vv_flat <= 0.6)
         else:
-            valid_mask = (np.isfinite(sigma0_vh_flat) & np.isfinite(theta_flat) & np.isfinite(weights_vv_flat) & (sigma0_vh_flat>0) & (sigma0_vh_flat <= 0.6))
-        sigma0_vv_flat = sigma0_vv_flat[valid_mask]
-        sigma0_vh_flat = sigma0_vh_flat[valid_mask]
+            valid_mask = (np.isfinite(sigma0_flat) & (sigma0_flat>0))
+        sigma0_flat = sigma0_flat[valid_mask]
         theta_flat = theta_flat[valid_mask]
-        weights_vv_flat = weights_vv_flat[valid_mask]
-
+        weights_flat = weights_flat[valid_mask]
         
         # Multi-start optimization
-        v_min, v_max = v_bounds
-        v_grid = np.linspace(v_min, v_max, n_v_starts)
+        azimuth_look_angle = right_looking
+        if wls_opt == 0:
+            best_result = scatter_least_square_1d(bounds, wdir, azimuth_look_angle, theta_flat, sigma0_flat, weights_flat,
+                                                  loss_opt, gmf_opt, wls_opt)
+            
+        else:
+            best_result = scatter_least_square_2d(bounds, wdir, azimuth_look_angle, theta_flat, sigma0_flat, weights_flat,
+                                                  loss_opt, gmf_opt, wls_opt)
         
-        best_result = None
-        best_cost = np.inf
-        all_results = dict()
-        iteration = 0
-        loss_methods = {"least_squares": "linear", "huber": "huber", "soft_l1": "soft_l1"}
-        
-        for v0 in v_grid:
-            try:
-                result = least_squares(
-                    scatter_residuals,
-                    x0=[v0],
-                    args=(wdir, right_looking, theta_flat, sigma0_vv_flat, sigma0_vh_flat, weights_vv_flat, res_opt),
-                    bounds=([v_min], [v_max]),
-                    loss=loss_methods.get(opt, "linear"),
-                    f_scale=1.0,
-                    method='trf',
-                    max_nfev=400,
-                )
-
-                if result.success and np.isfinite(result.cost):
-                    v_ret = float(result.x[0])
-
-                    all_results[iteration] = {
-                        # 'result': result,
-                        'phi0': float(wdir),
-                        'v0': float(v0),
-                        'v_ret': v_ret,
-                        'cost': float(result.cost),
-                    }
-
-                    if result.cost < best_cost:
-                        best_cost = result.cost
-                        best_result = result
-
-                    iteration += 1
-
-            except Exception as exc:
-                print(f"Error para v0={v0}: {type(exc).__name__}: {exc}")
-                continue
         
         # Store azimuth-lokking angles
         angles = {
@@ -913,15 +883,15 @@ class SARProcessor:
         # 8. Check optimization
         if best_result is None:
             print( "wind_retrieval: all optimization attempts failed.")
-            self.retrieved_wind_speed = np.nan
-            return np.nan, angles, np.array(list(set(theta_flat))), np.array(list(set(sigma0_vv_flat))), y_idx, x_idx
+            return np.nan, angles, np.array(list(set(theta_flat))), np.array(list(set(sigma0_flat)))
+        else: # 9. Retrieve solution
+            if wls_opt == 0:
+                v_ret = float(best_result.x[0])
+            else:
+                v_ret = float(best_result.x[0])
+                phi_ret = float(best_result.x[1])
 
-        # 9. Retrieve solution
-        v_ret = float(best_result.x[0])
-
-        # 10. Store results
-        self.retrieved_wind_speed = v_ret
-        return v_ret, angles, np.array(list(theta_flat)), np.array(list(sigma0_vv_flat)), y_idx, x_idx
+        return v_ret, angles, np.array(list(theta_flat)), np.array(list(sigma0_flat))
 
     def retrieve_wind_profile_parameters(self, wind_speeds: list[float], heights: list[float], weights: list[float],
         obukhov_b, u_star_bounds, n_starts: float, stability, z_ref: float,
@@ -1009,7 +979,7 @@ class SARProcessor:
         u_star_bounds=(0.01, 2.0), n_starts: int = 5, z_ref: float = 60.0, 
         delta_v: bool = False, scaled: bool = False, opt:str = "least_squares"):
         
-        fits = return_bounds(z_ref, scaled)
+        fits = return_monin_bounds(z_ref, scaled)
         results = {}
 
         for stability, obukhov_b in fits:
