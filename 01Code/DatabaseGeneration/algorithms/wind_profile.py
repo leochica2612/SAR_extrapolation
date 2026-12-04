@@ -11,7 +11,7 @@ STABILITY_MAP = {
     2: "s", "s": "s", "ns": "s"
 }
 
-def diabatic_wind_profile(z, u_star, obu_parameter, z_ref: float = 60.0, scaled: bool = False, stability = 1):
+def diabatic_wind_profile(z, u_star, obu_parameter, z0 = None, z_ref: float = 60.0, scaled: bool = False, stability = 1):
         # 0. Obukhov parameter means L or eta
         
         # 1. Validate inputs
@@ -21,7 +21,8 @@ def diabatic_wind_profile(z, u_star, obu_parameter, z_ref: float = 60.0, scaled:
         stability = STABILITY_MAP[stability]
         
         # 3. Charnock roughness length
-        z0 = ALPHA_C * u_star**2 / G
+        if z0 is None:
+            z0 = ALPHA_C * u_star**2 / G
 
         # 4. Stability parameter
         if scaled:

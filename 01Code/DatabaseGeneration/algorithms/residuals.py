@@ -1,28 +1,26 @@
-from .wind_profile import diabatic_wind_profile, delta_diabatic_wind_profile
+from .wind_profile import diabatic_wind_profile
 from .cmod5_n import calc_sigma0_cmod5_n, calc_sigma0_s1iw_nr
 import numpy as np
 
 def stability_residuals(params,
     heights, wind_speeds, weights, stability,
-    delta_v, scaled, z_ref, heights_combination=None):
+    scaled, charnock, z_ref):
 
-    if not delta_v and not scaled:
+    if not scaled and not charnock:
         u_star, L = params
         wind_pred = diabatic_wind_profile(heights, u_star, L, stability)
 
-    elif not delta_v and scaled:
+    elif scaled and not charnock:
         u_star, eta = params
         wind_pred = diabatic_wind_profile(heights, u_star, eta, z_ref=z_ref, scaled=scaled, stability=stability)
-
-    elif delta_v and not scaled:
-        u_star, L = params
-        wind_pred = delta_diabatic_wind_profile(z2=heights_combination[:, 0], z1=heights_combination[:, 1],
-            u_star=u_star, obu_parameter=L, stability=stability)
-
-    elif delta_v and scaled:
-        u_star, eta = params
-        wind_pred = delta_diabatic_wind_profile(z2=heights_combination[:, 0], z1=heights_combination[:, 1],
-            u_star=u_star, obu_parameter=eta, z_ref=z_ref, scaled=scaled, stability=stability)
+        
+    elif scaled and charnock:
+        u_star, eta, z0 = params
+        wind_pred = diabatic_wind_profile(heights, u_star, eta, z0=z0, z_ref=z_ref, scaled=scaled, stability=stability)
+        
+    elif not scaled and charnock:
+        u_star, L, z0 = params
+        wind_pred = diabatic_wind_profile(heights, u_star, L, z0=z0, stability=stability)
 
     res = np.sqrt(weights) * (wind_pred - wind_speeds)
 

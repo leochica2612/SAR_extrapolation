@@ -14,10 +14,10 @@ from .configManager import Config
 
 from scipy.optimize import least_squares
 from scipy.interpolate import RegularGridInterpolator
-from .algorithms.residuals import stability_residuals, scatter_residuals
 from .utils.utils import windows_for_tile, check_tile_for_wind_retrieve, dist_and_closest_pixel, dist, values_windows, return_weight, return_monin_bounds, calculate_tile_geometry
-from .utils.data_classes import FINO1Coordinates, RetrievalBounds
-from .algorithms.least_square import scatter_least_square_1d, scatter_least_square_2d
+from .utils.data_classes import FINO1Coordinates, CmodBounds, MoninBounds
+from .algorithms.scatter_least_square import scatter_least_square_1d, scatter_least_square_2d
+from .algorithms.diabatic_least_square import adiabatic_least_square_2d, adiabatic_least_square_3d
 
 # SAR file processor class
 """
@@ -785,7 +785,7 @@ class SARProcessor:
 
     # def retrieve_stability_from_psd(self):
 
-    def wind_retrieval(self, tile, fino_location: FINO1Coordinates, bounds: RetrievalBounds, var_name='Sigma0_VV_no_targets',
+    def wind_retrieval(self, tile, fino_location: FINO1Coordinates, bounds: CmodBounds, var_name='Sigma0_VV_no_targets',
         wdir:float = 180.0, level:int = 40, loss_opt:str = "least_squares", gmf_opt = 0, wls_opt = 0,
         weighting: str = None):
         # weigthing: None | "uniform" | "inverse_distance2" | "sigma" | "sar_mean"
@@ -810,7 +810,7 @@ class SARProcessor:
         #Get those values of the window and check possible nan
         sigma0_window = values_windows(sigma0_da.values, windows_min, windows_max)
         if sigma0_window.size == 0 or np.all(np.isnan(sigma0_window)): 
-            return None, None, None, sigma0_window, None, None
+            return None, None, None, sigma0_window
         
         if fino_location.pixel_y is not None and fino_location.pixel_x is not None:
             distance2_window = dist(
@@ -894,102 +894,43 @@ class SARProcessor:
         return v_ret, angles, np.array(list(theta_flat)), np.array(list(sigma0_flat))
 
     def retrieve_wind_profile_parameters(self, wind_speeds: list[float], heights: list[float], weights: list[float],
-        obukhov_b, u_star_bounds, n_starts: float, stability, z_ref: float,
-        delta_v: bool = False, scaled: bool = False, opt:str = "least_squares"):
+        bounds: MoninBounds, stability, z_ref: float,
+        scaled: bool = False, charnock: bool = False, opt:str = "least_squares"):
         
         # 1. Convert inputs to arrays
         wind_speeds = np.asarray(wind_speeds, dtype=float).ravel()
         heights = np.asarray(heights, dtype=float).ravel()
-
-        if delta_v:
-            heights_combination, wind_speeds = self.calculate_differences(heights, wind_speeds)
-        else:
-            heights_combination = None
         
-        if weights is None or delta_v:
+        if weights is None:
             weights = np.ones_like(wind_speeds)
 
-        # 3. Validate friction velocity bounds
-        u_min, u_max = map(float, u_star_bounds)
+        if charnock:
+            L_ret, u_star_ret, z0_ret, best_info = adiabatic_least_square_3d(bounds, heights, wind_speeds,
+            weights, stability, scaled, charnock, z_ref, opt)
+        else:
+            L_ret, u_star_ret, best_info = adiabatic_least_square_2d(bounds, heights, wind_speeds,
+            weights, stability, scaled, charnock, z_ref, opt)
+            z0_ret = None
 
-        # 4. Validate Obukhov length bounds
-        obu_min, obu_max = map(float, obukhov_b)
+        return L_ret, u_star_ret, z0_ret, best_info
 
-        # 5. Multi-start optimization
-        u_grid = np.linspace(u_min, u_max, n_starts)
-        obu_grid = np.linspace(obu_min, obu_max, n_starts)
-
-        best_result = None
-        best_cost = np.inf
-        all_results = {}
-        i = 0
-        loss_methods = {
-            "least_squares": "linear",
-            "huber": "huber",
-            "soft_l1": "soft_l1",
-        }
-        for u0 in u_grid:
-            for obu0 in obu_grid:
-                result = least_squares(
-                    stability_residuals,
-                    x0=[u0, obu0],
-                    args=(heights, wind_speeds, weights, stability,
-                        delta_v, scaled, z_ref, heights_combination),
-                    bounds=(
-                        [u_min, obu_min],
-                        [u_max, obu_max],
-                    ),
-                    method="trf",
-                    loss=loss_methods.get(opt, "linear"),
-                    f_scale=1.0,
-                    x_scale=[0.1, max(1.0, abs(obu0)) if not scaled else max(0.01, abs(obu0))],
-                    max_nfev=1000,
-                )
-
-                all_results[i] = {
-                    "u_star_0": float(u0),
-                    "L_0": float(obu0),
-                    "u_star_ret": float(result.x[0]),
-                    "L_ret": float(result.x[1]) if not scaled else float(z_ref/result.x[1]),
-                    "cost": float(result.cost),
-                    "success": bool(result.success),
-                }
-                i += 1
-
-                if result.success and np.isfinite(result.cost) and result.cost < best_cost:
-                    best_cost = float(result.cost)
-                    best_result = result
-
-        if best_result is None: raise RuntimeError("All optimization attempts failed.")
-        
-        u_star_ret = float(best_result.x[0])
-        L_ret = float(best_result.x[1]) if not scaled else float(z_ref/best_result.x[1])
-
-        best_info = {
-            "cost": best_cost,
-            "success": bool(best_result.success),
-            "optimality": float(best_result.optimality),
-            "nfev": int(best_result.nfev),
-            "stability": stability,
-        }
-
-        return L_ret, u_star_ret, best_info, all_results
-
-    def retrieve_wind_profile_parameters_all_stability(self, wind_speeds, heights, weights=None,
-        u_star_bounds=(0.01, 2.0), n_starts: int = 5, z_ref: float = 60.0, 
-        delta_v: bool = False, scaled: bool = False, opt:str = "least_squares"):
+    def retrieve_wind_profile_parameters_all_stability(self, wind_speeds, heights, bounds: MoninBounds,
+        weights=None, z_ref: float = 60.0, charnock: bool = False,
+        scaled: bool = False, opt:str = "least_squares"):
         
         fits = return_monin_bounds(z_ref, scaled)
         results = {}
 
         for stability, obukhov_b in fits:
-            L_ret, u_star_ret, best_info, all_results = self.retrieve_wind_profile_parameters(
+            bounds.obukhov_bounds = obukhov_b
+            L_ret, u_star_ret, z0_ret, best_info = self.retrieve_wind_profile_parameters(
                 wind_speeds=wind_speeds, heights=heights, weights=weights,
-                obukhov_b=obukhov_b, u_star_bounds=u_star_bounds, z_ref=z_ref,
-                n_starts=n_starts, stability=stability, delta_v=delta_v, scaled=scaled, opt=opt)
+                bounds=bounds, z_ref=z_ref, stability=stability, 
+                charnock=charnock, scaled=scaled, opt=opt)
             results[stability] = {
                 "L": float(L_ret),
                 "u_star": float(u_star_ret),
+                "z0": None if z0_ret is None else float(z0_ret),
                 "cost": float(best_info["cost"]),
                 "success": bool(best_info["success"]),
             }

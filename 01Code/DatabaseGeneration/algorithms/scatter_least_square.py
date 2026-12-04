@@ -1,8 +1,9 @@
 import numpy as np
 from scipy.optimize import least_squares
 from .residuals import scatter_residuals
+from DatabaseGeneration.utils.data_classes import CmodBounds
 
-def scatter_least_square_1d(bounds, wdir, azimuth_look_angle, theta_flat, sigma0_flat, weights_flat,
+def scatter_least_square_1d(bounds: CmodBounds, wdir, azimuth_look_angle, theta_flat, sigma0_flat, weights_flat,
     loss_opt, gmf_opt, wls_opt):
     # Multi-start optimization
     v_min, v_max = bounds.vel_bounds
@@ -24,6 +25,7 @@ def scatter_least_square_1d(bounds, wdir, azimuth_look_angle, theta_flat, sigma0
                 loss=loss_methods.get(loss_opt, "linear"),
                 f_scale=1.0,
                 method='trf',
+                x_scale="jac",
                 max_nfev=400,
             )
 
@@ -48,7 +50,7 @@ def scatter_least_square_1d(bounds, wdir, azimuth_look_angle, theta_flat, sigma0
             continue
     return best_result
         
-def scatter_least_square_2d(bounds, wdir, azimuth_look_angle, theta_flat, sigma0_flat, weights_flat,
+def scatter_least_square_2d(bounds: CmodBounds, wdir, azimuth_look_angle, theta_flat, sigma0_flat, weights_flat,
     loss_opt, gmf_opt, wls_opt):
     # Multi-start optimization
     v_min, v_max = bounds.vel_bounds
@@ -74,6 +76,7 @@ def scatter_least_square_2d(bounds, wdir, azimuth_look_angle, theta_flat, sigma0
                     loss=loss_methods.get(loss_opt, "linear"),
                     f_scale=1.0,
                     method='trf',
+                    x_scale="jac",
                     max_nfev=400,
                 )
 
