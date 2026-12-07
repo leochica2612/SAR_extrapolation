@@ -1,4 +1,5 @@
 import math
+import numpy as np
 
 
 def remove_nan_wind(wind_speeds, heights, weights):
@@ -95,3 +96,45 @@ def return_conf_combination(db, file, opt):
         weights = [0.8,  1.0,  1.0,  1.0,  0.8,  1.0]
 
     return wind_speeds, heights, weights
+
+
+import numpy as np
+
+def filter_wind_profiles(wind_speeds, heights, weights):
+    wind_speeds = np.asarray(wind_speeds)
+    heights = np.asarray(heights)
+    weights = np.asarray(weights)
+
+    n = len(wind_speeds)
+
+    if n < 2:
+        return wind_speeds, heights, weights
+
+    # Longest Increasing Subsequence
+    dp = [1] * n
+    previous = [-1] * n
+
+    for i in range(n):
+        for j in range(i):
+            if wind_speeds[j] < wind_speeds[i]:
+                if dp[j] + 1 > dp[i]:
+                    dp[i] = dp[j] + 1
+                    previous[i] = j
+
+    # Reconstruct the longest subsequence
+    idx = int(np.argmax(dp))
+    indices = []
+
+    while idx != -1:
+        indices.append(idx)
+        idx = previous[idx]
+
+    indices.reverse()
+    indices = np.asarray(indices)
+
+    return (
+        wind_speeds[indices],
+        heights[indices],
+        weights[indices]
+    )
+

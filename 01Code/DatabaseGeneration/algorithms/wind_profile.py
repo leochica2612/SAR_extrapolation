@@ -11,7 +11,7 @@ STABILITY_MAP = {
     2: "s", "s": "s", "ns": "s"
 }
 
-def diabatic_wind_profile(z, u_star, obu_parameter, z0 = None, z_ref: float = 60.0, scaled: bool = False, stability = 1):
+def diabatic_wind_profile(z, u_star, obu_parameter, z0 = None, z_ref: float = 60.0, scaled: bool = False, stability = 0):
         # 0. Obukhov parameter means L or eta
         
         # 1. Validate inputs
@@ -26,7 +26,7 @@ def diabatic_wind_profile(z, u_star, obu_parameter, z0 = None, z_ref: float = 60
 
         # 4. Stability parameter
         if scaled:
-            stability_z = (z_array/z_ref) * obu_parameter
+            stability_z = (z_array/z_ref) * obu_parameter # eta = z_ref / L
             stability_0 = (z0/z_ref) * obu_parameter
             
         else: 

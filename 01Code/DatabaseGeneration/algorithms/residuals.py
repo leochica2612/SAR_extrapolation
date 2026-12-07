@@ -5,10 +5,22 @@ import numpy as np
 def stability_residuals(params,
     heights, wind_speeds, weights, stability,
     scaled, charnock, z_ref):
+    
+    if stability == "n":
+        if charnock:
+            u_star, z0 = params
+            L = 50.0
+            wind_pred = diabatic_wind_profile(heights, u_star, L, z0=z0, stability=stability)
+        else:
+            u_star = params
+            L = 50.0
+            wind_pred = diabatic_wind_profile(heights, u_star, L, stability=stability)
+        res = np.sqrt(weights) * (wind_pred - wind_speeds)
+        return res
 
     if not scaled and not charnock:
         u_star, L = params
-        wind_pred = diabatic_wind_profile(heights, u_star, L, stability)
+        wind_pred = diabatic_wind_profile(heights, u_star, L, stability=stability)
 
     elif scaled and not charnock:
         u_star, eta = params

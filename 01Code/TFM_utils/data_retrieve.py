@@ -35,6 +35,7 @@ class Data_Retrieved_per_file:
 
     # Wind velocity from profile extrapolation
     wind_new_value_10m: float | None = None
+    u_star_neutral: float | None = None
     
     # Sigma extractions
     sigma_expected: float | None = None

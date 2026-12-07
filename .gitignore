@@ -52,7 +52,9 @@ venv_leo
 01Code/config.txt
 01Code/config_server.txt
 01Code/*.ipynb
-01Code/*.xlsx
+*.xlsx
 01Code/TFM_utils/__pycache__/
 01Code/DatabaseGeneration/__pycache__/
 01Code/DatabaseGeneration/algorithms/__pycache__/
+*.err
+*.out

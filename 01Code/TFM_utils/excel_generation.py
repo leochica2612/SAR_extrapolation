@@ -105,6 +105,7 @@ def export_results_to_excel(
             "L REAL [m]": values.L_real,
             "L RETRIEVED [m]": values.L_retrieved,
             "U* RETRIEVED [m/s]": values.u_star_retrieved,
+            "U* NEUTRAL [m/s]": values.u_star_neutral,
         })
         # --------------------------------------------------
         # Sheet 5: Stadistics Wind data
