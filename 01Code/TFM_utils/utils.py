@@ -50,6 +50,17 @@ def return_conf_combination(db, file, opt):
         ]
         heights = [41.0, 51.0, 61.0, 81.0, 102.0]
         weights = [1.0,  1.0,  1.0,  1.0,  1.0]
+    elif opt == "CUP_91":
+        wind_speeds = [
+        float(db.db[db.db.filename==file].WSPD_CUP_34m.iloc[0]),
+        float(db.db[db.db.filename==file].WSPD_CUP_41m.iloc[0]),
+        float(db.db[db.db.filename==file].WSPD_CUP_51m.iloc[0]),
+        float(db.db[db.db.filename==file].WSPD_CUP_61m.iloc[0]),
+        float(db.db[db.db.filename==file].WSPD_CUP_71m.iloc[0]),
+        float(db.db[db.db.filename==file].WSPD_CUP_91m.iloc[0]),
+        ]
+        heights = [34.0, 41.0, 51.0, 61.0, 71.0, 91.0]
+        weights = [1.0,  1.0,  1.0,  1.0,  1.0, 1.0]
     elif opt == "CUP_81":
         wind_speeds = [
         float(db.db[db.db.filename==file].WSPD_CUP_34m.iloc[0]),

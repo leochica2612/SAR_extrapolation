@@ -97,6 +97,7 @@ def export_results_to_excel(
             "L REAL [m]": values.L_real,
             "REAL WIND [lowest altitude m]": values.wind_real[0],
             "REAL WIND EXTRAPOLATED [10m]": values.wind_new_value_10m,
+            "REAL WIND EXTRAPOLATED NEUTRAL [10m]": values.wind_new_value_10m_neutral,
         }
         len_wind_row = len(wind_row)
         # --------------------------------------------------
