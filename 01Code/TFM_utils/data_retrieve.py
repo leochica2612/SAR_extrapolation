@@ -12,7 +12,7 @@ class Data_Retrieved_per_file:
     wind_real: list[float] | None = None # value for each height
     theta: list[float] | None = None # Degrees
     wind_variance: list[float] | None = None # value for each height
-    wind_retrieved_10m: dict[int, float] = field(default_factory=dict) # value for each level
+    wind_retrieved_10m: dict[int, float] = field(default_factory=dict) # value for each level # Neutral from SAR
     
     # Directions
     wind_direction_to: float | None = None # Degrees
@@ -34,8 +34,9 @@ class Data_Retrieved_per_file:
     stability: str | None = None
 
     # Wind velocity from profile extrapolation
-    wind_new_value_10m: float | None = None
-    u_star_neutral: float | None = None
+    wind_new_value_10m: float | None = None # Recomputed from vertical wind profile
+    u_star_neutral: float | None = None # Computed from SAR wind velocity
+    wind_new_value_10m_neutral: float | None = None # Neutralizing wind vertical profile value
     
     # Sigma extractions
     sigma_expected: float | None = None

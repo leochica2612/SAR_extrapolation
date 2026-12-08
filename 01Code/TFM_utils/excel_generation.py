@@ -43,6 +43,10 @@ def export_results_to_excel(
     fin_relerr_rows = []
     fin_abserr_rows = []
     fin_errors_by_level = {}
+    
+    neutral_relerr_rows = []
+    neutral_abserr_rows = []
+    neutral_errors_by_level = {}
 
     for filename, values in all_data.results.items():
 
@@ -126,7 +130,16 @@ def export_results_to_excel(
             "MAP NUMBER": values.map_number,
         }
         # --------------------------------------------------
-        # Sheet 7: Sigma Analysis
+        # Sheet 7: Neutral Stadistics Wind data
+        # --------------------------------------------------
+        neutral_abserr_row = {
+            "MAP NUMBER": values.map_number,
+        }
+        neutral_relerr_row = {
+            "MAP NUMBER": values.map_number,
+        }
+        # --------------------------------------------------
+        # Sheet 8: Sigma Analysis
         # --------------------------------------------------
 
         sigma_expected = values.sigma_expected
@@ -172,20 +185,32 @@ def export_results_to_excel(
         len_levels = 0
         if values.wind_retrieved_10m is not None:
             for level, wind in values.wind_retrieved_10m.items():
-                wind_real = values.wind_real[0]
+                #----------------------------------------------
+                wind_real = values.wind_real[0] # First value of the wind array at the lowest heigth
                 final_wind = values.wind_new_value_10m
+                neutral_wind = values.wind_new_value_10m_neutral
+                #----------------------------------------------
                 error = wind - wind_real # Wind real at certain heigth
                 final_error = wind- final_wind # Wind extrapolated at 10m
+                neutral_error = wind - neutral_wind
+                #----------------------------------------------
                 wind_row[f"Level [{level}]"] = wind
+                #----------------------------------------------
                 abserr_row[f"{level}"] = error
                 relerr_row[f"{level}"] = abs(error / wind_real)
+                #----------------------------------------------
                 fin_abserr_row[f"{level}"] = final_error
                 fin_relerr_row[f"{level}"] = abs(final_error / final_wind)
+                #----------------------------------------------
+                neutral_abserr_row[f"{level}"] = neutral_error
+                neutral_relerr_row[f"{level}"] = abs(neutral_error / neutral_wind)
+                #----------------------------------------------
                 len_levels += 1
                 if values.map_number in avoid_for_metrics:
                     continue
                 errors_by_level.setdefault(level, []).append(error)
                 fin_errors_by_level.setdefault(level, []).append(final_error)
+                neutral_errors_by_level.setdefault(level, []).append(neutral_error)
                 
         wind_rows.append(wind_row)
         abserr_rows.append(abserr_row)
@@ -193,6 +218,9 @@ def export_results_to_excel(
         
         fin_abserr_rows.append(fin_abserr_row)
         fin_relerr_rows.append(fin_relerr_row)
+        
+        neutral_abserr_rows.append(neutral_abserr_row)
+        neutral_relerr_rows.append(neutral_relerr_row)
     
     metrics_by_level = {}
     for level, errors in errors_by_level.items():
@@ -205,6 +233,14 @@ def export_results_to_excel(
     final_metrics_by_level = {}
     for level, errors in fin_errors_by_level.items():
         final_metrics_by_level[level] = {
+            "MAE": np.mean(np.abs(errors)),
+            "RMSE": np.sqrt(np.mean(np.square(errors))),
+            "BIAS": np.mean(errors),
+        }
+        
+    neutral_metrics_by_level = {}
+    for level, errors in neutral_errors_by_level.items():
+        neutral_metrics_by_level[level] = {
             "MAE": np.mean(np.abs(errors)),
             "RMSE": np.sqrt(np.mean(np.square(errors))),
             "BIAS": np.mean(errors),
@@ -240,6 +276,17 @@ def export_results_to_excel(
     fin_metrics_df = fin_metrics_df.rename(columns={"index": "MAP NUMBER"})
     fin_stadistics_wind_df = pd.concat([fin_abserr_df, empty_rows, fin_relerr_df, empty_rows, fin_metrics_df], ignore_index=True, sort=False)
     # ------------------------------------------
+    neutral_abserr_df = pd.DataFrame(neutral_abserr_rows)
+    neutral_relerr_df = pd.DataFrame(neutral_relerr_rows)
+    neutral_metrics_df = pd.DataFrame(neutral_metrics_by_level)
+    neutral_metrics_df.index.name = "MAP NUMBER"
+    neutral_metrics_df = neutral_metrics_df.reset_index()
+    neutral_abserr_df.columns = neutral_abserr_df.columns.map(str)
+    neutral_relerr_df.columns = neutral_relerr_df.columns.map(str)
+    neutral_metrics_df.columns = neutral_metrics_df.columns.map(str)
+    neutral_metrics_df = neutral_metrics_df.rename(columns={"index": "MAP NUMBER"})
+    neutral_stadistics_wind_df = pd.concat([neutral_abserr_df, empty_rows, neutral_relerr_df, empty_rows, neutral_metrics_df], ignore_index=True, sort=False)
+    #-------------------------------------------
     sigma_df = pd.DataFrame(sigma_rows)
 
     # Export both sheets
@@ -276,6 +323,7 @@ def export_results_to_excel(
         stadistics_wind_df.to_excel(writer, sheet_name="Statistics Wind", index=False, startrow=1)
         fin_stadistics_wind_df.to_excel(writer, sheet_name="Final Statistics Wind", index=False, startrow=1)
         sigma_df.to_excel(writer, sheet_name="Sigma Analysis", index=False)
+        neutral_stadistics_wind_df.to_excel(writer, sheet_name="Neutral Statistics Wind", index=False, startrow=1)
         
         for sheet, ranges in [
             (ms, ["A1:B1"]),
