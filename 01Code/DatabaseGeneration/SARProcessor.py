@@ -14,7 +14,10 @@ from .configManager import Config
 
 from scipy.optimize import least_squares
 from scipy.interpolate import RegularGridInterpolator
-from .utils.utils import windows_for_tile, check_tile_for_wind_retrieve, dist_and_closest_pixel, dist, values_windows, return_weight, return_monin_bounds, calculate_tile_geometry
+from .utils.utils import (windows_for_tile, check_tile_for_wind_retrieve, 
+                          dist_and_closest_pixel, dist, values_windows, 
+                          return_weight, return_monin_bounds, calculate_tile_geometry,
+                          interpolate_theta_geographic)
 from .utils.data_classes import FINO1Coordinates, CmodBounds, MoninBounds
 from .algorithms.scatter_least_square import scatter_least_square_1d, scatter_least_square_2d
 from .algorithms.diabatic_least_square import adiabatic_least_square_2d, adiabatic_least_square_3d
@@ -791,7 +794,7 @@ class SARProcessor:
         # weigthing: None | "uniform" | "inverse_distance2" | "sigma" | "sar_mean"
         
         #Obtain necessary data from tile
-        sigma0_da, lat_array, lon_array, theta_tp, platform_heading = check_tile_for_wind_retrieve(tile, var_name, gmf_opt)
+        sigma0_da, lat_array, lon_array, platform_heading = check_tile_for_wind_retrieve(tile, var_name, gmf_opt)
         platform_azimuth, right_looking = calculate_tile_geometry(lat_array=lat_array, lon_array=lon_array, platform_heading=platform_heading)
         if sigma0_da is None: raise ValueError(f"Error in check tile: {sigma0_da}")
 
@@ -826,17 +829,12 @@ class SARProcessor:
         weights_window, weighted_sar_mean = return_weight(weighting, sigma0_window, distance2_window)
         if weights_window is None: raise ValueError("Error during return_weight")
 
-        # Coordinates of the tie-point grid in pixel coordinates
-        tp_ny, tp_nx = theta_tp.shape
-        ny, nx = sigma0_da.shape
-        tp_y = np.linspace(0.0, ny - 1.0, tp_ny)
-        tp_x = np.linspace(0.0, nx - 1.0, tp_nx)
-        interpolator = RegularGridInterpolator((tp_y, tp_x), theta_tp, method='linear', bounds_error=False, fill_value=None)
+        # Geographic coordinates of the SAR window
+        lat_window = values_windows(lat_array, windows_min, windows_max)
+        lon_window = values_windows(lon_array, windows_min, windows_max)
         
-        # Pixel coordinates of the window
-        window_y, window_x = np.meshgrid(np.arange(windows_min[0], windows_max[0]), np.arange(windows_min[1], windows_max[1]), indexing='ij')
-        points = np.column_stack([window_y.ravel(), window_x.ravel()])
-        theta_window = interpolator(points).reshape(sigma0_window.shape)
+        # Interpolate incidence angle
+        theta_window = interpolate_theta_geographic(tile=tile, lat_window=lat_window, lon_window=lon_window)
 
 
         # Sentinel-1 is not right-looking.
@@ -851,9 +849,9 @@ class SARProcessor:
         
         #Mask to avoid nan
         if gmf_opt == 0:
-            valid_mask = (np.isfinite(sigma0_flat) & (sigma0_flat>0) & (sigma0_flat <= 0.6)) # & np.isfinite(sigma0_vh_flat) & (sigma0_vv_flat <= 0.6)
+            valid_mask = (np.isfinite(sigma0_flat) & np.isfinite(theta_flat) & (sigma0_flat>0) & (sigma0_flat <= 0.6))
         else:
-            valid_mask = (np.isfinite(sigma0_flat) & (sigma0_flat>0))
+            valid_mask = (np.isfinite(sigma0_flat) & np.isfinite(theta_flat) & (sigma0_flat>0))
         sigma0_flat = sigma0_flat[valid_mask]
         theta_flat = theta_flat[valid_mask]
         weights_flat = weights_flat[valid_mask]

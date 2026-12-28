@@ -1,5 +1,29 @@
 import numpy as np
 import xarray as xr
+from scipy.interpolate import LinearNDInterpolator
+
+def interpolate_theta_geographic(tile, lat_window, lon_window):
+    # Tie-point data
+    theta = tile["incident_angle"].values.astype(float)
+    lat_tp = tile["latitude"].values.astype(float)
+    lon_tp = tile["longitude"].values.astype(float)
+
+    # Valid tie-points
+    valid = (np.isfinite(theta) & np.isfinite(lat_tp) & np.isfinite(lon_tp))
+
+    points = np.column_stack((lon_tp[valid], lat_tp[valid]))
+
+    values = theta[valid]
+
+    # Geographic interpolator
+    interpolator = LinearNDInterpolator(points, values, fill_value=np.nan)
+
+    # Interpolate at SAR window coordinates
+    query_points = np.column_stack((lon_window.ravel(), lat_window.ravel()))
+
+    theta_window = interpolator(query_points)
+
+    return theta_window.reshape(lat_window.shape)
 
 def check_tile_for_wind_retrieve(tile: xr.Dataset, scatter_var:str, gmf_opt: int):
     if gmf_opt == 0:
@@ -22,11 +46,6 @@ def check_tile_for_wind_retrieve(tile: xr.Dataset, scatter_var:str, gmf_opt: int
     if lat_array.shape != sigma.shape or lon_array.shape != sigma.shape:
         return None, "Differences between sigmas and lat/lon", None, None, None, None
         
-    # Get incidence angle at the same position
-    theta_da = tile['incident_angle']
-    theta_tp = np.asarray(theta_da.values, dtype=np.float64)
-    if theta_tp.ndim != 2:
-        return None, "Theta with more or less than 2 dimensions", None, None, None, None
     
     # 3. Platform heading (satellite fligh heading)
     heading_raw = tile['platform_heading'].values
@@ -36,7 +55,7 @@ def check_tile_for_wind_retrieve(tile: xr.Dataset, scatter_var:str, gmf_opt: int
     except (TypeError, ValueError):
         raise ValueError(f"Could not convert platform_heading={heading_raw!r} to float.")
     
-    return sigma, lat_array, lon_array, theta_tp, platform_heading
+    return sigma, lat_array, lon_array, platform_heading
 
 def windows_for_tile(level:int, x_idx:int, y_idx:int, nx, ny):
     if level < 1:
