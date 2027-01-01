@@ -340,20 +340,33 @@ def export_results_to_excel(
 
         # Create figure
         fig, ax = plt.subplots(figsize=(8, 6))
-        ax.scatter(plot_df[x_col], plot_df[y_col], alpha=0.7, edgecolors="black", s=35)
+        x = plot_df[x_col].values
+        y = plot_df[y_col].values
+        ax.scatter(x, y, alpha=0.7, edgecolors="black", s=35)
 
         # Reference line y = x
         if not plot_df.empty:
             min_val = min(plot_df[x_col].min(), plot_df[y_col].min())
             max_val = max(plot_df[x_col].max(), plot_df[y_col].max())
             ax.plot([min_val, max_val], [min_val, max_val], "r--", label="y = x")
+        
+        # Calculate RMSE and R²
+        rmse = np.sqrt(np.mean((y - x)**2))
+        ss_res = np.sum((y - x)**2)
+        ss_tot = np.sum((y - np.mean(y))**2)
+        r2 = 1 - ss_res / ss_tot if ss_tot != 0 else np.nan
 
         ax.set_xlabel(xlabel + " [m/s]")
         ax.set_ylabel(ylabel + " [m/s]")
         ax.set_title(f"{x_col} vs {selected_level}")
 
         ax.grid(True, alpha=0.3)
-        ax.legend()
+        ax.legend(loc="upper left")
+
+        # RMSE and R² below legend
+        metrics_text = (f"RMSE = {rmse:.3f} m/s\n $R^2$ = {r2:.3f}")
+        ax.text(0.02, 0.82, metrics_text, transform=ax.transAxes, fontsize=10, verticalalignment="top",
+            bbox=dict(boxstyle="round", facecolor="white", alpha=0.85, edgecolor="gray"))
         fig.tight_layout()
 
         # Save figure in memory
