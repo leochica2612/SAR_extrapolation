@@ -6,6 +6,9 @@ from openpyxl import load_workbook
 from openpyxl.formatting.rule import ColorScaleRule
 from copy import copy
 from TFM_utils.data_retrieve import Data_Retrieved
+from io import BytesIO
+import matplotlib.pyplot as plt
+from openpyxl.drawing.image import Image as XLImage
 
 def export_results_to_excel(
     all_data: Data_Retrieved,
@@ -289,6 +292,76 @@ def export_results_to_excel(
     neutral_stadistics_wind_df = pd.concat([neutral_abserr_df, empty_rows, neutral_relerr_df, empty_rows, neutral_metrics_df], ignore_index=True, sort=False)
     #-------------------------------------------
     sigma_df = pd.DataFrame(sigma_rows)
+    
+    # --------------------------------------------------
+    # Wind Figures
+    # --------------------------------------------------
+
+    # Find available Level columns
+    level_columns = [col for col in wind_df.columns if str(col).startswith("Level [")]
+
+    if not level_columns:
+        raise ValueError("No Level columns available in Wind retrieved.")
+
+    # Prefer Level [49], otherwise use the last available level
+    selected_level = (
+        "Level [49]" if "Level [49]" in level_columns
+        else level_columns[-1]
+    )
+
+    print(f"Wind figures using: {selected_level}")
+
+    # Prepare data for both figures
+    plot_data = [
+        (
+            "REAL WIND EXTRAPOLATED [10m]",
+            selected_level,
+            "Wind extrapolated at 10m",
+            "Wind retrieved at selected level"
+        ),
+        (
+            "REAL WIND EXTRAPOLATED NEUTRAL [10m]",
+            selected_level,
+            "Neutral wind extrapolated at 10m",
+            "Wind retrieved at selected level"
+        )
+    ]
+
+    # Store figures in memory
+    figure_buffers = []
+
+    for x_col, y_col, xlabel, ylabel in plot_data:
+
+        # Select columns and remove missing values
+        plot_df = wind_df[[x_col, y_col]].copy()
+        plot_df[x_col] = pd.to_numeric(plot_df[x_col], errors="coerce")
+        plot_df[y_col] = pd.to_numeric(plot_df[y_col], errors="coerce")
+        plot_df = plot_df.dropna()
+
+        # Create figure
+        fig, ax = plt.subplots(figsize=(8, 6))
+        ax.scatter(plot_df[x_col], plot_df[y_col], alpha=0.7, edgecolors="black", s=35)
+
+        # Reference line y = x
+        if not plot_df.empty:
+            min_val = min(plot_df[x_col].min(), plot_df[y_col].min())
+            max_val = max(plot_df[x_col].max(), plot_df[y_col].max())
+            ax.plot([min_val, max_val], [min_val, max_val], "r--", label="y = x")
+
+        ax.set_xlabel(xlabel + " [m/s]")
+        ax.set_ylabel(ylabel + " [m/s]")
+        ax.set_title(f"{x_col} vs {selected_level}")
+
+        ax.grid(True, alpha=0.3)
+        ax.legend()
+        fig.tight_layout()
+
+        # Save figure in memory
+        buffer = BytesIO()
+        fig.savefig(buffer, format="png", dpi=300, bbox_inches="tight")
+        buffer.seek(0)
+        figure_buffers.append(buffer)
+        plt.close(fig)
 
     # Export both sheets
     light_grey = PatternFill(fill_type="solid", fgColor="D9D9D9")
@@ -325,6 +398,20 @@ def export_results_to_excel(
         fin_stadistics_wind_df.to_excel(writer, sheet_name="Final Statistics Wind", index=False, startrow=1)
         sigma_df.to_excel(writer, sheet_name="Sigma Analysis", index=False)
         neutral_stadistics_wind_df.to_excel(writer, sheet_name="Neutral Statistics Wind", index=False, startrow=1)
+        # Sheet: Wind Figures
+        figures_ws = writer.book.create_sheet("Wind Figures")
+
+        # Insert first figure
+        img1 = XLImage(figure_buffers[0])
+        img1.width = 650
+        img1.height = 480
+        figures_ws.add_image(img1, "A1")
+
+        # Insert second figure
+        img2 = XLImage(figure_buffers[1])
+        img2.width = 650
+        img2.height = 480
+        figures_ws.add_image(img2, "L1")
         
         for sheet, ranges in [
             (ms, ["A1:B1"]),
